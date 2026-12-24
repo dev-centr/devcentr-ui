@@ -18,7 +18,9 @@ import std.string : strip, toLower, split, startsWith;
 
 import dew : ColorRgba;
 import dui.color : colorToHex, tryParseHexColor;
+import dui.controls.pickers : ColorPickerState;
 import dui.theme : ChromaAccent, ChromaTarget, systemPrefersDark, ThemeTokens;
+import dui.window.busy_overlay : beginBusyOverlay, endBusyOverlay;
 import kdl.parse : kdlParse = parseKdl;
 
 import devcentr.ui.theme : defaultDarkThemeId, defaultLightThemeId, resolvePresetTokens;
@@ -275,7 +277,8 @@ align(8) struct SharedThemePacket
     uint darkIdLen;
     char[48] lightThemeId;
     char[48] darkThemeId;
-    ubyte[120] pad;
+    uint activeWindowCount;
+    ubyte[116] pad;
 }
 static assert(SharedThemePacket.sizeof == 256);
 
@@ -363,11 +366,13 @@ final class ThemeSyncClient
     long pendingApplyAtQpc;
     long lastSeenQpcFreq;
     uint lastSeenSeq;
+    ColorPickerState accentPickerState;
 
     version (Windows)
     {
         private HANDLE _hMap = null;
         private SharedThemePacket* _pkt = null;
+        private bool _countedWindow = false;
     }
 
     this(string appId, AppThemeOverride defaultOverride = AppThemeOverride.init,
@@ -376,6 +381,7 @@ final class ThemeSyncClient
         this.appId = appId;
         this.storePath = customStorePath.length ? customStorePath : defaultThemeSyncPath();
         this.onApply = onApply;
+        this.accentPickerState = new ColorPickerState();
 
         store = loadThemeSyncStore(this.storePath);
         if (auto p = appId in store.apps)
@@ -387,6 +393,8 @@ final class ThemeSyncClient
             if (!appOverride.lightThemeId.length) appOverride.lightThemeId = defaultLightThemeId;
             if (!appOverride.darkThemeId.length) appOverride.darkThemeId = defaultDarkThemeId;
         }
+        if (appOverride.chroma.enabled)
+            this.accentPickerState.syncFromColor(appOverride.chroma.chroma);
 
         version (Windows)
         {
@@ -395,10 +403,18 @@ final class ThemeSyncClient
         }
     }
 
-    ~this() @trusted nothrow
+    void detach() @trusted nothrow
     {
         version (Windows)
         {
+            if (_pkt !is null && _countedWindow)
+            {
+                import core.atomic : atomicOp;
+                const prev = atomicLoad!(MemoryOrder.acq)(_pkt.activeWindowCount);
+                if (prev > 0)
+                    atomicOp!"-="(*cast(shared(uint)*)&_pkt.activeWindowCount, 1u);
+                _countedWindow = false;
+            }
             if (_pkt !is null)
             {
                 UnmapViewOfFile(_pkt);
@@ -410,6 +426,11 @@ final class ThemeSyncClient
                 _hMap = null;
             }
         }
+    }
+
+    ~this() @trusted nothrow
+    {
+        detach();
     }
 
     version (Windows)
@@ -424,6 +445,12 @@ final class ThemeSyncClient
         {
             _pkt = cast(SharedThemePacket*) MapViewOfFile(_hMap, FILE_MAP_ALL_ACCESS_,
                 0, 0, SharedThemePacket.sizeof);
+            if (_pkt !is null && !_countedWindow)
+            {
+                import core.atomic : atomicOp;
+                atomicOp!"+="(*cast(shared(uint)*)&_pkt.activeWindowCount, 1u);
+                _countedWindow = true;
+            }
         }
     }
 
@@ -453,10 +480,16 @@ final class ThemeSyncClient
 
         const bool isDark = store.global.resolvedIsDark();
         long targetQpc = 0;
+        bool showedBusy = false;
 
         version (Windows)
         {
             openSharedMemory();
+            if (_pkt !is null && atomicLoad!(MemoryOrder.acq)(_pkt.activeWindowCount) >= 4)
+            {
+                beginBusyOverlay(null, isDark);
+                showedBusy = true;
+            }
             LARGE_INTEGER now, freq;
             QueryPerformanceCounter(&now);
             QueryPerformanceFrequency(&freq);
@@ -498,6 +531,8 @@ final class ThemeSyncClient
         }
 
         waitAndApply(targetQpc);
+        if (showedBusy)
+            endBusyOverlay();
     }
 
     /// Update only this app's preset override / chroma accent (Light/Dark stays globally synced!).

@@ -1,6 +1,6 @@
 ---
 title "DevCentr Design System"
-last-edited "2026-12-23"
+last-edited "2026-12-24"
 centrmark-spec-date "2026-11-10"
 centrmark-spec-sha "bf47d432"
 paired-with "design.md"
@@ -18,8 +18,8 @@ Before editing any `.cmk` file, check `dev-centr/centrmark` `spec/` last-change 
 ## 1. Repository Architecture (No Fork of DUI)
 
 * **`dlang-supplemental/dui`** @badge[color="teal"](Foundation) is the general, org-agnostic D app-kit on top of `dew`.
-- Universal primitives live in `dui`: zero-jitter `NavRow`, `CursorShape.Pointer` defaults, Luma+Chroma tinting (`ChromaTarget`, `ChromaAccent`, `applyChromaToLuma`, `hintChroma`), `ThemeController.setThemePair` / `setTokens`, and `systemPrefersDark()`.
-* **`dev-centr/devcentr-ui`** @badge[color="green"](Design Layer) is a thin layered DUB library depending on `dui ~>0.4.0` (never a fork of DUI).
+- Universal primitives live in `dui`: zero-jitter `NavRow`, `CursorShape.Pointer` defaults, `:focus-visible` keyboard-only focus rings, CSS margin collapsing (`dew v0.1.25`), `Overflow.auto_` default, wrapping per-corner `CompoundModeToggle` (`ButtonGroupCorners`), `AccentColorSelector` + color wheel, `IconBrandPicker`, `SettingsShell`, `SectionHeader`, `BusyOverlay`, `Win32FramePacer`, Luma+Chroma tinting, and `systemPrefersDark()`.
+* **`dev-centr/devcentr-ui`** @badge[color="green"](Design Layer) is a thin layered DUB library depending on `dui ~>0.5.0` (never a fork of DUI).
 - Houses DevCentr-specific design decisions, frame-synced theme bus, theme selector, standard shell chrome, preload broker, and launch overlays so upstream DUI fixes propagate automatically with zero fork-merge drift.
 
 ## 2. Information Architecture & Mental Model
@@ -59,7 +59,7 @@ Before editing any `.cmk` file, check `dev-centr/centrmark` `spec/` last-change 
   Main top-right bar
   :::
   ::: col
-  **Never** place a duplicate Settings cog icon in the top-right bar.
+  **Never** place a duplicate Settings cog icon or Light/Dark toggle in the main top-right bar.
   :::
 :: row
   ::: col
@@ -70,17 +70,38 @@ Before editing any `.cmk` file, check `dev-centr/centrmark` `spec/` last-change 
   :::
 :: row
   ::: col
-  Inside Settings
+  Settings layout
   :::
   ::: col
-  Pin **Open in UniConfig…** (`OpenInUniConfigRow`) inside the Settings view.
+  Mandatory left-category-panel **`SettingsShell`** template (`Ctrl+F` global search, `Ctrl+Shift+F` in-page search).
+  :::
+:: row
+  ::: col
+  Dock ↔ Detach
+  :::
+  ::: col
+  Same-process second Win32 window: **Docked** embeds under the Breadcrumb (holding **Detach**, **Light/Dark toggle**, **Open in UniConfig**) and disables conflicting host search bars/hotkeys; **Detached** hosts **Dock**, **Light/Dark toggle**, and **Open in UniConfig** in its title bar.
+  :::
+:: row
+  ::: col
+  Section headers
+  :::
+  ::: col
+  Fixed `SectionHeader` (`minHeight 32`, `title3` `16px` crisp vs softer `settingLabel`).
+  :::
+:: row
+  ::: col
+  Button groups
+  :::
+  ::: col
+  `CompoundModeToggle` wraps internally with constant segment sizes and preserves corner geometry on selection (`ButtonGroupCorners.roundedEnds` or `square` variation).
   :::
 :: row
   ::: col
   Settings content
   :::
   ::: col
-  Include standardized 3-card **Updates & Diagnostics** (`app-essentials`) and **What's new** changelog.
+  Include standardized 3-card **Updates & Diagnostics** (`app-essentials`), **What's new** changelog, and live **`IconBrandPicker`** when historical icons exist.
   :::
 :::
 
@@ -89,9 +110,9 @@ Before editing any `.cmk` file, check `dev-centr/centrmark` `spec/` last-change 
 * **Default:** System Light/Dark mode, reading `%LOCALAPPDATA%\DevCentr\theme-sync.kdl` and live shared memory (`Local\DevCentr.ThemeSync.v1`) on first boot.
 * **Preserved base theme:** DevHome's existing Light/Dark appearance is exported unchanged as `devcentr-default-light` and `devcentr-default-dark`.
 * **Single-scheme presets (from `@devcentr/theme-engine`):** `paper`, `oled`, `day`, `dusk`, `leather-light`/`leather-dark`, `pastels-light`/`pastels-dark`.
-* **CSS-matched `ThemeSelector`:** Icons + labels (`Monitor` System, `Sun` Light, `Moon` Dark), never bare `"Light"`/`"Dark"` text buttons.
-* **Per-app override:** Sibling apps hide the full palette grid behind *"Use a separate theme for this app"*. Light/Dark mode **always** stays frame-synced across the ecosystem.
-* **Simultaneous VBlank flip:** Writes `Local\DevCentr.ThemeSync.v1` (seqlock + `applyAtQpc = now + 35ms`), broadcasts `DevCentr.ThemeSync.v1`, waits until `applyAtQpc`, calls `dwmapi.dll!DwmFlush()`, and swaps tokens synchronously.
+* **`Themes` selector:** Heading is **`Themes`** (no `"Frame-synced"` badge or redundant explanatory blurb), wrapping 3-way compound toggle (`Monitor` System | `Sun` Light | `Moon` Dark), and **`AccentColorSelector`** with square preset swatches + Neutral + Custom color wheel.
+* **Per-app override:** Sibling apps hide the full palette grid behind **`"Set a custom theme"`**. Light/Dark mode **always** stays frame-synced across the ecosystem.
+* **Simultaneous VBlank flip:** Writes `Local\DevCentr.ThemeSync.v1` (seqlock + `applyAtQpc = now + 35ms`, tracking `activeWindowCount`), shows a dedicated-thread **`BusyOverlay`** spinner when `activeWindowCount >= 4`, broadcasts `DevCentr.ThemeSync.v1`, waits until `applyAtQpc`, calls `dwmapi.dll!DwmFlush()`, and swaps tokens synchronously.
 
 ## 6. Luma + Chroma Targeted Accents
 

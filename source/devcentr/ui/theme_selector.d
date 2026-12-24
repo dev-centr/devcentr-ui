@@ -1,13 +1,14 @@
-/// CSS-matched ecosystem Theme Selector widget (mode icons + labels, swatch presets,
-/// and per-app override toggle keeping Light/Dark frame-synced).
+/// CSS-matched ecosystem Theme Selector widget (wrapping compound mode toggle,
+/// AccentColorSelector with color wheel, and preset palettes).
 module devcentr.ui.theme_selector;
 
 import dew;
-import dui.controls.button : StyledButton;
-import dui.display.badge : Badge, BadgeVariant;
-import dui.display.text : Label, VectorIcon;
+import dui.controls.pickers : AccentColorSelector, ColorPickerState;
+import dui.controls.select : ButtonGroupCorners, CompoundModeToggle, CompoundToggleStyle, SegmentItem;
+import dui.display.text : Label;
 import dui.icons_lucide : lucideMoon, lucideSun, lucideMonitor;
-import dui.theme : ButtonVariant, ChromaAccent, LabelStyle, ThemeTokens;
+import dui.layout.stack : SectionHeader;
+import dui.theme : ChromaTarget, LabelStyle, ThemeTokens;
 import dui.theme_paint : hintCustomPaint, hintSurface, SurfaceRole;
 
 import devcentr.ui.theme : builtinThemePresets, ThemePresetInfo;
@@ -18,20 +19,12 @@ struct ThemeSelectorOptions
 {
     /// True in DevHome (master theme host); false in sibling apps (hides palette grid until opted in).
     bool showFullPaletteByDefault = false;
-    /// Optional app-specific chroma toggle label (e.g. "Magenta accent chrome").
-    string chromaToggleLabel;
-    /// Width hint for layout wrapping.
+    /// Optional app-specific accent section label (defaults to "Accent Color").
+    string accentLabel = "Accent Color";
+    /// Corner variation for the System/Light/Dark compound button group.
+    ButtonGroupCorners buttonGroupCorners = ButtonGroupCorners.roundedEnds;
+    /// Width hint for wrapping button groups and preset columns.
     float maxWidth = 520f;
-}
-
-private ClickHandler makeModeClick(ThemeSyncClient client, ThemeSyncMode mode, void delegate() @safe onChanged) @trusted
-{
-    return () @trusted {
-        if (client !is null)
-            client.publishGlobalChange(mode);
-        if (onChanged !is null)
-            onChanged();
-    };
 }
 
 private ClickHandler makePresetClick(ThemeSyncClient client, bool isGlobal, bool isDark,
@@ -58,22 +51,6 @@ private ClickHandler makePresetClick(ThemeSyncClient client, bool isGlobal, bool
         if (onChanged !is null)
             onChanged();
     };
-}
-
-private Widget modePill(const(IconGlyph)* icon, const(char)[] label, bool selected, ClickHandler onClick) @trusted
-{
-    auto row = HStack(
-        VectorIcon(icon, 15),
-        Label(label, LabelStyle.body)
-    ).spacing(6)
-        .paddingXY(12, 6)
-        .height(32)
-        .alignItems(AlignItems.Center)
-        .focusable(true)
-        .touchFriendly(true)
-        .cursor(CursorShape.Pointer)
-        .onClick(onClick);
-    return hintSurface(row, selected ? SurfaceRole.listRowSelected : SurfaceRole.tabInactive, true, 7f);
 }
 
 private Widget swatchStrip(const ColorRgba[8] chips) @safe
@@ -104,8 +81,8 @@ private Widget presetColumn(string heading, bool isDark, string selectedId,
         auto card = HStack(
             swatchStrip(p.swatches),
             VStack(
-                Label(p.name, LabelStyle.body),
-                Label(p.blurb, LabelStyle.caption).wrap(true)
+                Label(p.name, LabelStyle.body).margin(0),
+                Label(p.blurb, LabelStyle.caption).wrap(true).margin(0)
             ).spacing(1).flexGrow(1).clipContent(true).alignItems(AlignItems.Stretch)
         ).spacing(10)
             .paddingXY(10, 8)
@@ -122,7 +99,7 @@ private Widget presetColumn(string heading, bool isDark, string selectedId,
     return VStack(rows).spacing(6).flexGrow(1).alignItems(AlignItems.Stretch);
 }
 
-/// Build the shared CSS-inspired Theme Selector card widget.
+/// Build the shared CSS-inspired Theme Selector card widget (`Themes`).
 Widget ThemeSelectorCard(ThemeSyncClient client, ThemeSelectorOptions opts = ThemeSelectorOptions.init,
     void delegate() @safe onChanged = null) @trusted
 {
@@ -137,44 +114,72 @@ Widget ThemeSelectorCard(ThemeSyncClient client, ThemeSelectorOptions opts = The
         ? client.store.global.darkThemeId
         : (client !is null ? client.appOverride.darkThemeId : "devcentr-default-dark");
 
+    static immutable ThemeSyncMode[3] modeValues = [
+        ThemeSyncMode.system,
+        ThemeSyncMode.light,
+        ThemeSyncMode.dark,
+    ];
+    size_t activeModeIdx = 0;
+    foreach (i, mv; modeValues)
+        if (curMode == mv)
+            activeModeIdx = i;
+
+    SegmentItem[3] modeItems = [
+        SegmentItem("System", lucideMonitor(), true),
+        SegmentItem("Light", lucideSun(), true),
+        SegmentItem("Dark", lucideMoon(), true),
+    ];
+
+    CompoundToggleStyle modeStyle;
+    modeStyle.height = 32f;
+    modeStyle.itemPaddingX = 12f;
+    modeStyle.corners = opts.buttonGroupCorners;
+    modeStyle.maxWidth = opts.maxWidth > 48f ? (opts.maxWidth - 28f) : 0f;
+    modeStyle.accentActiveFill = false;
+    modeStyle.showSelectedEdgeBar = true;
+
     Widget[] kids;
-    kids ~= HStack(
-        Label("Theme & Sync", LabelStyle.title3).flexGrow(1),
-        Badge(followGlobal ? "Frame-synced" : "Per-app theme", followGlobal ? BadgeVariant.accent : BadgeVariant.outline)
-    ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center);
+    kids ~= SectionHeader("Themes");
 
-    kids ~= Label(
-        opts.showFullPaletteByDefault
-            ? "Changes broadcast simultaneously to every running DevCentr app on the same display frame."
-            : "Light/Dark mode follows DevCentr Home automatically and flips simultaneously across apps.",
-        LabelStyle.secondary).wrap(true);
+    // 3-way compound System | Light | Dark button group (with icons, dividers, inset edge-light, and wrapping)
+    kids ~= CompoundModeToggle("theme-sync-mode", modeItems[], activeModeIdx, (size_t idx) @trusted {
+        if (client !is null && idx < modeValues.length)
+            client.publishGlobalChange(modeValues[idx]);
+        if (onChanged !is null)
+            onChanged();
+    }, modeStyle);
 
-    // Icon + label mode pills (matching CSS theme selector: Monitor/Sun/Moon)
-    kids ~= HStack(
-        modePill(lucideMonitor(), "System", curMode == ThemeSyncMode.system, makeModeClick(client, ThemeSyncMode.system, onChanged)),
-        modePill(lucideSun(), "Light", curMode == ThemeSyncMode.light, makeModeClick(client, ThemeSyncMode.light, onChanged)),
-        modePill(lucideMoon(), "Dark", curMode == ThemeSyncMode.dark, makeModeClick(client, ThemeSyncMode.dark, onChanged))
-    ).spacing(8).alignItems(AlignItems.Center);
-
-    // Optional per-app chroma accent toggle (e.g., Gent Mail Magenta)
-    if (opts.chromaToggleLabel.length && client !is null)
+    // Reusable Accent Color Selector with square swatches + Neutral + Custom color wheel
+    if (client !is null)
     {
+        if (client.accentPickerState is null)
+            client.accentPickerState = new ColorPickerState();
         const bool chOn = client.appOverride.chroma.enabled;
-        kids ~= CheckBox(opts.chromaToggleLabel, chOn)
-            .cursor(CursorShape.Pointer)
-            .onClick(() @trusted {
+        const ColorRgba chCol = client.appOverride.chroma.chroma;
+        kids ~= VStack(
+            Label(opts.accentLabel.length ? opts.accentLabel : "Accent Color", LabelStyle.headline),
+            AccentColorSelector(chOn, chCol, client.accentPickerState, (bool nextOn, ColorRgba nextCol) @trusted {
                 auto c = client.appOverride.chroma;
-                c.enabled = !chOn;
+                c.enabled = nextOn;
+                c.chroma = nextCol;
+                if (c.targets == ChromaTarget.none)
+                    c.targets = ChromaTarget.chromeOutline;
+                if (c.strength <= 0.01f)
+                    c.strength = 0.85f;
                 client.setAppOverride(client.appOverride.followGlobal,
                     client.appOverride.lightThemeId, client.appOverride.darkThemeId, c);
-                if (onChanged !is null) onChanged();
-            });
+                if (onChanged !is null)
+                    onChanged();
+            })
+        ).spacing(4).width(Length.percent(100)).alignItems(AlignItems.Start);
     }
 
-    // Sibling apps hide full color grid unless user opts into a separate per-app theme.
+    // Sibling apps hide full color grid unless user opts into a custom theme.
     if (!opts.showFullPaletteByDefault && client !is null)
     {
-        kids ~= CheckBox("Use a separate theme for this app (Light/Dark stays synced)", !followGlobal)
+        kids ~= CheckBox("Set a custom theme", !followGlobal)
+            .marginTop(4f)
+            .marginBottom(4f)
             .cursor(CursorShape.Pointer)
             .onClick(() @trusted {
                 client.setAppOverride(!followGlobal,
@@ -201,6 +206,7 @@ Widget ThemeSelectorCard(ThemeSyncClient client, ThemeSelectorOptions opts = The
     }
 
     return hintSurface(
-        VStack(kids).spacing(10).padding(14).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+        VStack(kids).spacing(10).padding(14).marginTop(4f).marginBottom(4f)
+            .width(Length.percent(100)).alignItems(AlignItems.Stretch),
         SurfaceRole.card, true, 10f);
 }

@@ -231,6 +231,12 @@ ChromaAccent gentMailMagentaAccent(bool enabled = true, float strength = 0.85f) 
     return ChromaAccent(enabled, devCentrMagenta, ChromaTarget.chromeOutline, strength);
 }
 
+/// Convenience preset for DevHome's experimental DevCentr brand teal accent.
+ChromaAccent devCentrTealAccent(bool enabled = true, float strength = 0.85f) @safe @nogc pure nothrow
+{
+    return ChromaAccent(enabled, devCentrTeal, ChromaTarget.chromeOutline, strength);
+}
+
 unittest
 {
     const defL = resolvePresetTokens(defaultLightThemeId, false);
