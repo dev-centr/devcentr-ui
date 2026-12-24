@@ -1,0 +1,126 @@
+---
+title "DevCentr Design System"
+last-edited "2026-12-23"
+centrmark-spec-date "2026-11-10"
+centrmark-spec-sha "bf47d432"
+paired-with "design.md"
+---
+
+# DevCentr Design System
+
+::: note [title="Paired Specification" icon="info"]
+`design.cmk` and `design.md` are maintained in strict 1:1 parity.
+Any edit to one **must** update the other in the same change.
+Before editing any `.cmk` file, check `dev-centr/centrmark` `spec/` last-change date against
+`centrmark-spec-date` above and migrate syntax if stale.
+:::
+
+## 1. Repository Architecture (No Fork of DUI)
+
+* **`dlang-supplemental/dui`** @badge[color="teal"](Foundation) is the general, org-agnostic D app-kit on top of `dew`.
+- Universal primitives live in `dui`: zero-jitter `NavRow`, `CursorShape.Pointer` defaults, Luma+Chroma tinting (`ChromaTarget`, `ChromaAccent`, `applyChromaToLuma`, `hintChroma`), `ThemeController.setThemePair` / `setTokens`, and `systemPrefersDark()`.
+* **`dev-centr/devcentr-ui`** @badge[color="green"](Design Layer) is a thin layered DUB library depending on `dui ~>0.4.0` (never a fork of DUI).
+- Houses DevCentr-specific design decisions, frame-synced theme bus, theme selector, standard shell chrome, preload broker, and launch overlays so upstream DUI fixes propagate automatically with zero fork-merge drift.
+
+## 2. Information Architecture & Mental Model
+
+::: checklist [type="default"]
+[x] Nested mental model that funnels attention instead of presenting a flat maze
+[x] Concise noun titles (`Projects`, `Tools`, `Settings`, `Storage`, `Install`)
+[x] One canonical launcher per app (one `Projects` app, never both `Project Browser` and `Projects`)
+[x] Near-square full-color launcher tiles that reflow columns without stretching aspect ratio
+:::
+
+## 3. Navigation, Cursors, and Zero-Jitter Layout
+
+0. Every interactive control (`StyledButton`, `VectorIconButton`, `IconLabelButton`, `Hyperlink`, `ClickRow`, `NavRow`, `SwitchControl`, `CheckBox`, `RadioButton`) sets `CursorShape.Pointer` when enabled.
+0. Left-sidebar items use `dui.NavRow` with fixed `32px` height, constant padding (`10px x 6px`), and non-bold `LabelStyle.body`. Selection paints an inset 3px left accent pill inside the existing rect — **0.0px** layout shift.
+0. In D `foreach` loops, **always** create click handlers via a factory helper function outside the loop body so captured values never alias the final iteration.
+
+## 4. Settings & UniConfig Placement
+
+::: table [columns="1fr 2fr"]
+:: row
+  ::: col
+  **Surface**
+  :::
+  ::: col
+  **Rule**
+  :::
+:: row
+  ::: col
+  Main left sidebar
+  :::
+  ::: col
+  **Settings** pinned at **bottom-left** (`DevCentrSidebarFooter`).
+  :::
+:: row
+  ::: col
+  Main top-right bar
+  :::
+  ::: col
+  **Never** place a duplicate Settings cog icon in the top-right bar.
+  :::
+:: row
+  ::: col
+  Main left sidebar
+  :::
+  ::: col
+  **Never** place a direct `UniConfig` link in the main application sidebar.
+  :::
+:: row
+  ::: col
+  Inside Settings
+  :::
+  ::: col
+  Pin **Open in UniConfig…** (`OpenInUniConfigRow`) inside the Settings view.
+  :::
+:: row
+  ::: col
+  Settings content
+  :::
+  ::: col
+  Include standardized 3-card **Updates & Diagnostics** (`app-essentials`) and **What's new** changelog.
+  :::
+:::
+
+## 5. Frame-Synced Ecosystem Theme System
+
+* **Default:** System Light/Dark mode, reading `%LOCALAPPDATA%\DevCentr\theme-sync.kdl` and live shared memory (`Local\DevCentr.ThemeSync.v1`) on first boot.
+* **Preserved base theme:** DevHome's existing Light/Dark appearance is exported unchanged as `devcentr-default-light` and `devcentr-default-dark`.
+* **Single-scheme presets (from `@devcentr/theme-engine`):** `paper`, `oled`, `day`, `dusk`, `leather-light`/`leather-dark`, `pastels-light`/`pastels-dark`.
+* **CSS-matched `ThemeSelector`:** Icons + labels (`Monitor` System, `Sun` Light, `Moon` Dark), never bare `"Light"`/`"Dark"` text buttons.
+* **Per-app override:** Sibling apps hide the full palette grid behind *"Use a separate theme for this app"*. Light/Dark mode **always** stays frame-synced across the ecosystem.
+* **Simultaneous VBlank flip:** Writes `Local\DevCentr.ThemeSync.v1` (seqlock + `applyAtQpc = now + 35ms`), broadcasts `DevCentr.ThemeSync.v1`, waits until `applyAtQpc`, calls `dwmapi.dll!DwmFlush()`, and swaps tokens synchronously.
+
+## 6. Luma + Chroma Targeted Accents
+
+((
+Keep chrome on a disciplined monochrome luma ladder first; apply brand chroma only to the slots that carry meaning.
+))
+
+* Apps layer a `ChromaAccent` (`border`, `text`, `fill`, `focusRing`, `selection`, `icon`, `badge`) onto base luma tokens via `applyChromaToLuma`, preserving contrast in both light and dark modes.
+* Example: **Gent Mail** applies `devCentrMagenta` (`#E0249A`) to `ChromaTarget.chromeOutline` (`border | text | focusRing | icon`).
+
+## 7. Cross-App Launch Speed, Preload Broker, and Loading Overlays
+
+Windows demand-pages PE images (`SEC_IMAGE`, 4 KB pages) — it does **not** eagerly read the whole `.exe` before `main()`. Startup latency comes from `CreateProcessW`/AV scans, eager DLL `DllMain` chains (`vello_bridge.dll`, DX12/wgpu, `sqlite3.dll`), D `rt_init`, and GPU/data initialization before first paint.
+
+0. **Tier 0 — OS standby page-cache warming (`warmBinaryCacheAsync`):** Reads the first 8 MiB of linked binaries sequentially on a low-priority background thread (0 MB private RAM).
+0. **Tier 1 — Opt-in warm-skeleton broker (`--preload-skeleton`):** Optional lazy hidden skeleton processes (max 2 slots, depth-1 linked apps) woken via named pipe.
+0. **Tier 2 — Instant in-caller `LaunchOverlay`:** Every app ships `assets/loading/splash.kdl`:
++
+::: lang kdl
+splash {
+    name "DevCentr Home"
+    subtitle "Opening workspace…"
+    accent "#0F766E"
+    style "orbital"
+}
+:::
++
+The caller renders the target overlay immediately while passing `--devcentr-ready-event=Local\DevCentr.Ready.<id>`. The target calls `signalAppReadyFromArgs(args)` after its first painted frame.
+
+### Standalone "Small Chunk First" Loader Architecture
+
+Ship a tiny `<100 KB` pure-Win32 entry `.exe` with zero heavy static imports that renders a GDI/D2D splash in `<15 ms`, then loads `app-core.dll` (D runtime + `vello_bridge.dll` + UI) via `/DELAYLOAD` or background `LoadLibraryW`, handing over the existing `HWND` seamlessly.

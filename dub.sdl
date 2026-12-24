@@ -1,0 +1,29 @@
+name "devcentr-ui"
+description "DevCentr Design System layer on top of DUI: frame-synced themes, theme selector, standard chrome, preload broker, and launch overlays"
+authors "DevCentr contributors"
+copyright "Copyright (c) 2026 DevCentr"
+license "MIT"
+version "0.1.0"
+
+targetType "library"
+targetName "devcentr-ui"
+
+dependency "dui" version="~>0.4.0"
+dependency "dew" version="~>0.1.24"
+dependency "kdl" version="~>0.2.0"
+dependency "tgc" version="~>0.2.0"
+
+libs "user32" "dwmapi" "advapi32" "kernel32" platform="windows"
+
+configuration "library" {
+	targetType "library"
+	importPaths "source"
+	sourcePaths "source"
+}
+
+configuration "unittest" {
+	targetType "library"
+	importPaths "source"
+	sourcePaths "source"
+	versions "Tgc_default" "DewHeadless"
+}

@@ -1,0 +1,12 @@
+.dub/
+*.exe
+*.obj
+*.pdb
+*.lib
+*.a
+*.so
+*.dll
+dub.selections.json
+!source/
+!design.md
+!design.cmk
