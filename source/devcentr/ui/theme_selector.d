@@ -105,12 +105,13 @@ private Widget presetColumn(string heading, bool isDark, string selectedId,
             swatchStrip(p.swatches),
             VStack(
                 Label(p.name, LabelStyle.body),
-                Label(p.blurb, LabelStyle.caption)
-            ).spacing(1).flexGrow(1).alignItems(AlignItems.Start)
+                Label(p.blurb, LabelStyle.caption).wrap(true)
+            ).spacing(1).flexGrow(1).clipContent(true).alignItems(AlignItems.Stretch)
         ).spacing(10)
             .paddingXY(10, 8)
-            .height(48)
+            .minHeight(48)
             .width(Length.percent(100))
+            .clipContent(true)
             .alignItems(AlignItems.Center)
             .focusable(true)
             .touchFriendly(true)
@@ -146,7 +147,7 @@ Widget ThemeSelectorCard(ThemeSyncClient client, ThemeSelectorOptions opts = The
         opts.showFullPaletteByDefault
             ? "Changes broadcast simultaneously to every running DevCentr app on the same display frame."
             : "Light/Dark mode follows DevCentr Home automatically and flips simultaneously across apps.",
-        LabelStyle.secondary);
+        LabelStyle.secondary).wrap(true);
 
     // Icon + label mode pills (matching CSS theme selector: Monitor/Sun/Moon)
     kids ~= HStack(
