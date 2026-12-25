@@ -175,7 +175,7 @@ const(ThemePresetInfo)[] builtinThemePresets() @trusted
 
     cached = [
         ThemePresetInfo(defaultLightThemeId, "DevCentr Default", false,
-            "Clean alabaster surfaces used by DevCentr Home.", swatchesOf(defL), defL),
+            "Clean alabaster surfaces used by DevHome.", swatchesOf(defL), defL),
         ThemePresetInfo("paper", "Paper", false,
             "Crisp white grayscale chrome.", swatchesOf(paperL), paperL),
         ThemePresetInfo("day", "Day", false,
@@ -186,7 +186,7 @@ const(ThemePresetInfo)[] builtinThemePresets() @trusted
             "Soft lilac, mint, and blush light ground.", swatchesOf(pastelsL), pastelsL),
 
         ThemePresetInfo(defaultDarkThemeId, "DevCentr Default", true,
-            "Obsidian-charcoal studio palette used by DevCentr Home.", swatchesOf(defD), defD),
+            "Obsidian-charcoal studio palette used by DevHome.", swatchesOf(defD), defD),
         ThemePresetInfo("oled", "OLED", true,
             "True black grayscale chrome.", swatchesOf(oledD), oledD),
         ThemePresetInfo("dusk", "Dusk", true,
