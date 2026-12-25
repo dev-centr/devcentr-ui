@@ -17,9 +17,10 @@ import std.process : environment;
 import std.string : strip, toLower, split, startsWith;
 
 import dew : ColorRgba;
+import dui.app : DuiApp;
 import dui.color : colorToHex, tryParseHexColor;
 import dui.controls.pickers : ColorPickerState;
-import dui.theme : ChromaAccent, ChromaTarget, systemPrefersDark, ThemeTokens;
+import dui.theme : ChromaAccent, ChromaTarget, systemPrefersDark, ThemeMode, ThemeTokens;
 import dui.window.busy_overlay : beginBusyOverlay, endBusyOverlay;
 import kdl.parse : kdlParse = parseKdl;
 
@@ -352,6 +353,13 @@ version (Windows)
     }
 }
 
+/// Apply resolved theme tokens and dark flag to a `DuiApp` (safe before or after `app.init`).
+void applyTokensToApp(ref DuiApp app, ThemeTokens tokens, bool isDark, float durationMs = 0f) @safe @nogc nothrow
+{
+    app.theme.setTokens(tokens, isDark ? ThemeMode.dark : ThemeMode.light, durationMs);
+    app.dew.windowBackground = tokens.colors.windowBackground;
+}
+
 /// Callback invoked right at the synchronized frame boundary with resolved tokens and dark flag.
 alias ThemeSyncApplyFn = void delegate(ThemeTokens tokens, bool isDark, long applyAtQpc) @trusted;
 
@@ -677,4 +685,34 @@ unittest
     // Default state always tracks OS System mode
     ThemeSyncStoreData def;
     assert(def.global.mode == ThemeSyncMode.system);
+
+    // applyTokensToApp preserves both dark mode and chroma tint before and after app.init()
+    import dew.backend.software : SoftwareBackend;
+    import dew.dsl : Text, UiBuilder;
+    import std.file : remove, tempDir;
+    import std.path : buildPath;
+
+    const tmpPath = buildPath(tempDir(), "devcentr-ui-theme-sync-test.kdl");
+    scope (exit) { if (exists(tmpPath)) remove(tmpPath); }
+    saveThemeSyncStore(s, tmpPath);
+
+    auto client = new ThemeSyncClient("gent-mail", AppThemeOverride.init, null, tmpPath);
+    bool resolvedDark;
+    auto resolved = client.resolveCurrentTokens(resolvedDark);
+    assert(resolvedDark);
+    assert(resolved.chroma.enabled);
+    assert(resolved.chroma.chroma == ColorRgba.rgb(224, 36, 154));
+
+    DuiApp testApp;
+    applyTokensToApp(testApp, resolved, resolvedDark, 0f);
+    testApp.init((ref UiBuilder ui) => Text("ok").fontSize(13), new SoftwareBackend(120, 60));
+    assert(testApp.theme.mode == ThemeMode.dark);
+    assert(testApp.theme.current.chroma.enabled);
+    assert(testApp.theme.current.chroma.chroma == ColorRgba.rgb(224, 36, 154));
+    assert(testApp.dew.windowBackground == resolved.colors.windowBackground);
+
+    // Re-applying after init keeps mode and tint intact
+    applyTokensToApp(testApp, resolved, resolvedDark, 0f);
+    assert(testApp.theme.mode == ThemeMode.dark);
+    assert(testApp.theme.current.chroma.enabled);
 }
