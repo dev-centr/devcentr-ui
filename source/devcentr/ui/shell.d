@@ -2,16 +2,32 @@
 module devcentr.ui.shell;
 
 import dew;
+import dui.controls.button : VectorIconButton;
 import dui.icons_lucide : lucideExternalLink, lucideSettings;
 import dui.layout.stack : Separator;
 import dui.navigation.sidebar : NavRow;
-import dui.theme_paint : SurfaceRole, hintSurface;
+import dui.theme : ButtonVariant;
+import dui.theme_paint : SurfaceRole, hintHoverFlyout, hintSurface;
 
 /// Pinned bottom-left Settings footer row shared across all DevCentr apps.
 /// Never places UniConfig in the main application sidebar.
+/// When `collapsed` is true, renders a centered icon button compatible with `CollapsibleSidebar`.
 Widget DevCentrSidebarFooter(ClickHandler onOpenSettings, bool settingsSelected = false,
-    string focusKeyStr = "nav:settings") @trusted
+    string focusKeyStr = "nav:settings", bool collapsed = false) @trusted
 {
+    if (collapsed)
+    {
+        auto btn = VectorIconButton(lucideSettings(), onOpenSettings,
+            ButtonVariant.plain, false, 38, 18,
+            settingsSelected ? SurfaceRole.listRowSelected : SurfaceRole.listRow,
+            "Settings")
+            .focusKey(focusKeyStr);
+        btn = hintHoverFlyout(btn, "item:__settings__", false, "Settings");
+        return VStack(
+            Separator(),
+            HStack(btn).width(Length.percent(100)).justifyContent(JustifyContent.Center)
+        ).spacing(4).paddingXY(0, 0).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+    }
     return VStack(
         Separator(),
         NavRow(lucideSettings(), "Settings", settingsSelected, onOpenSettings, focusKeyStr)

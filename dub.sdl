@@ -3,12 +3,12 @@ description "DevCentr Design System layer on top of DUI: frame-synced themes, th
 authors "DevCentr contributors"
 copyright "Copyright (c) 2026 DevCentr"
 license "MIT"
-version "0.3.0"
+version "0.4.0"
 
 targetType "library"
 targetName "devcentr-ui"
 
-dependency "dui" version="~>0.7.0"
+dependency "dui" version="~>0.8.0"
 dependency "dew" version="~>0.1.25"
 dependency "kdl" version="~>0.2.0"
 dependency "tgc" version="~>0.2.0"
