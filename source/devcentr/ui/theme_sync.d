@@ -1,10 +1,11 @@
-/// Ecosystem-wide frame-synced theme bus for DevCentr apps.
+/// Ecosystem-wide staggered theme bus for DevCentr apps.
 ///
 /// Stores persistent preferences in `%LOCALAPPDATA%\DevCentr\theme-sync.kdl` and
 /// broadcasts live theme flips across all running DevCentr apps via a named Win32
-/// shared-memory seqlock (`Local\DevCentr.ThemeSync.v1`) carrying a target QPC
-/// presentation timestamp (`applyAtQpc`) plus `DwmFlush()` so every process swaps
-/// on the exact same display VBlank frame.
+/// shared-memory seqlock (`Local\DevCentr.ThemeSync.v1`). Window transitions are
+/// coordinated sequentially through `dui.window.theme_queue.ThemeTransitionCoordinator`
+/// so the foreground window updates immediately while other visible windows show a
+/// cheap translucent curtain and transition one at a time without DWM frame drops.
 module devcentr.ui.theme_sync;
 
 import core.stdc.string : memcpy;
@@ -21,7 +22,7 @@ import dui.app : DuiApp;
 import dui.color : colorToHex, tryParseHexColor;
 import dui.controls.pickers : ColorPickerState;
 import dui.theme : ChromaAccent, ChromaTarget, systemPrefersDark, ThemeMode, ThemeTokens;
-import dui.window.busy_overlay : beginBusyOverlay, endBusyOverlay;
+import dui.window.theme_queue : defaultThemeQueueInterWindowDelayMs, defaultThemeTransitionLerpMs, ThemeTransitionCoordinator;
 import kdl.parse : kdlParse = parseKdl;
 
 import devcentr.ui.theme : defaultDarkThemeId, defaultLightThemeId, resolvePresetTokens;
@@ -269,7 +270,7 @@ align(8) struct SharedThemePacket
 {
     uint seq;               // even = stable, odd = writer in progress (seqlock)
     uint originPid;
-    long applyAtQpc;        // target QPC timestamp for simultaneous swap (~35ms ahead)
+    long applyAtQpc;        // legacy field (0 = staggered queue mode, no VBlank barrier)
     long qpcFreq;
     ubyte mode;             // ThemeSyncMode
     ubyte resolvedDark;     // 0 = light, 1 = dark
@@ -374,7 +375,9 @@ final class ThemeSyncClient
     long pendingApplyAtQpc;
     long lastSeenQpcFreq;
     uint lastSeenSeq;
+    float lerpDurationMs = defaultThemeTransitionLerpMs;
     ColorPickerState accentPickerState;
+    private ThemeTransitionCoordinator _transitionQueue;
 
     version (Windows)
     {
@@ -411,8 +414,66 @@ final class ThemeSyncClient
         }
     }
 
+    /// Attach this client's host HWND to the cross-process staggered theme transition queue.
+    void attachWindow(
+        void* hwnd,
+        string queueNamespace = "Dui.ThemeTransitionQueue.v1",
+        uint interWindowDelayMs = defaultThemeQueueInterWindowDelayMs) @trusted
+    {
+        if (_transitionQueue !is null)
+        {
+            _transitionQueue.detach();
+            _transitionQueue = null;
+        }
+        if (hwnd is null)
+            return;
+        _transitionQueue = new ThemeTransitionCoordinator(
+            hwnd,
+            (bool, float) @trusted {
+                bool resolvedDark;
+                auto toks = resolveCurrentTokens(resolvedDark);
+                if (onApply !is null)
+                    onApply(toks, resolvedDark, 0);
+            },
+            queueNamespace,
+            interWindowDelayMs,
+            lerpDurationMs);
+        _transitionQueue.setCurrentDark(currentIsDark());
+    }
+
+    /// Report whether the app's theme lerp animation is still running so the queue holds its turn until finished.
+    void updateAnimationState(bool stillAnimating) @trusted
+    {
+        if (_transitionQueue !is null)
+            _transitionQueue.updateAnimationState(stillAnimating);
+    }
+
+    /// Explicitly release the active transition turn (for snapped or custom-animated hosts).
+    void notifyTransitionFinished() @trusted
+    {
+        if (_transitionQueue !is null)
+            _transitionQueue.notifyTransitionFinished();
+    }
+
+    /// Returns true if this window currently holds the active transition turn.
+    bool isTransitionActive() const @safe @nogc pure nothrow
+    {
+        return _transitionQueue !is null && _transitionQueue.isActiveTurn();
+    }
+
+    /// Returns true if this window is waiting in the staggered transition queue.
+    bool isTransitionQueued() const @safe @nogc pure nothrow
+    {
+        return _transitionQueue !is null && _transitionQueue.isQueued();
+    }
+
     void detach() @trusted nothrow
     {
+        if (_transitionQueue !is null)
+        {
+            _transitionQueue.detach();
+            _transitionQueue = null;
+        }
         version (Windows)
         {
             if (_pkt !is null && _countedWindow)
@@ -478,7 +539,7 @@ final class ThemeSyncClient
     }
 
     /// Publish a global mode/preset change to shared memory, broadcast to all running apps,
-    /// wait for the shared QPC presentation slot, and save KDL asynchronously.
+    /// enqueue local application without blocking the UI thread, and save KDL asynchronously.
     void publishGlobalChange(ThemeSyncMode mode, string lightThemeId = null, string darkThemeId = null) @trusted
     {
         store.global.mode = mode;
@@ -487,23 +548,13 @@ final class ThemeSyncClient
         store.global.epoch++;
 
         const bool isDark = store.global.resolvedIsDark();
-        long targetQpc = 0;
-        bool showedBusy = false;
 
         version (Windows)
         {
             openSharedMemory();
-            if (_pkt !is null && atomicLoad!(MemoryOrder.acq)(_pkt.activeWindowCount) >= 4)
-            {
-                beginBusyOverlay(null, isDark);
-                showedBusy = true;
-            }
-            LARGE_INTEGER now, freq;
-            QueryPerformanceCounter(&now);
+            LARGE_INTEGER freq;
             QueryPerformanceFrequency(&freq);
             lastSeenQpcFreq = freq.QuadPart;
-            // 35ms rendezvous window lets every running DevCentr app prepare its backbuffer before DwmFlush.
-            targetQpc = now.QuadPart + (freq.QuadPart * 35 / 1000);
 
             if (_pkt !is null)
             {
@@ -511,7 +562,7 @@ final class ThemeSyncClient
                 const uint oddSeq = (prevSeq & ~1u) + 1u;
                 atomicStore!(MemoryOrder.rel)(_pkt.seq, oddSeq);
                 _pkt.originPid = GetCurrentProcessId();
-                _pkt.applyAtQpc = targetQpc;
+                _pkt.applyAtQpc = 0; // Staggered queue mode (no simultaneous VBlank barrier)
                 _pkt.qpcFreq = freq.QuadPart;
                 _pkt.mode = cast(ubyte) mode;
                 _pkt.resolvedDark = isDark ? 1 : 0;
@@ -538,9 +589,7 @@ final class ThemeSyncClient
             saveThemeSyncStore(snapCopy, pCopy);
         }
 
-        waitAndApply(targetQpc);
-        if (showedBusy)
-            endBusyOverlay();
+        triggerLocalApply(isDark, true);
     }
 
     /// Update only this app's preset override / chroma accent (Light/Dark stays globally synced!).
@@ -596,7 +645,7 @@ final class ThemeSyncClient
                     lastSeenQpcFreq = snap.qpcFreq;
                     pendingApplyAtQpc = snap.applyAtQpc;
                     if (fireCallback)
-                        waitAndApply(snap.applyAtQpc);
+                        triggerLocalApply(currentIsDark(), true);
                     return true;
                 }
             }
@@ -605,14 +654,18 @@ final class ThemeSyncClient
     }
 
     /// Handle incoming Win32 message; returns true when message was consumed as a theme sync event.
-    bool handleWin32Message(uint msg) @trusted
+    bool handleWin32Message(uint msg, size_t wp = 0, ptrdiff_t lp = 0) @trusted
     {
+        if (_transitionQueue !is null && _transitionQueue.handleWin32Message(msg, wp, lp))
+            return true;
         version (Windows)
         {
             if (msg == devCentrThemeSyncMessage())
                 return syncFromSharedMemory(true);
             if (msg == WM_SETTINGCHANGE_ && store.global.mode == ThemeSyncMode.system)
             {
+                if (_transitionQueue !is null)
+                    return _transitionQueue.handleSystemSettingChange(lp, systemPrefersDark());
                 bool isDark;
                 auto toks = resolveCurrentTokens(isDark);
                 if (onApply !is null)
@@ -623,34 +676,18 @@ final class ThemeSyncClient
         return false;
     }
 
-    private void waitAndApply(long targetQpc) @trusted
+    private void triggerLocalApply(bool isDark, bool forceEvenIfSame) @trusted
     {
-        version (Windows)
+        if (_transitionQueue !is null)
         {
-            if (targetQpc > 0 && lastSeenQpcFreq > 0)
-            {
-                LARGE_INTEGER now;
-                QueryPerformanceCounter(&now);
-                const long remTicks = targetQpc - now.QuadPart;
-                // Only wait if rendezvous is in the near future (<= 100ms).
-                const long maxWaitTicks = lastSeenQpcFreq / 10;
-                if (remTicks > 0 && remTicks <= maxWaitTicks)
-                {
-                    const long sleepMs = (remTicks * 1000) / lastSeenQpcFreq;
-                    if (sleepMs > 2)
-                        Sleep(cast(DWORD)(sleepMs - 1));
-                    do
-                    {
-                        QueryPerformanceCounter(&now);
-                    } while (now.QuadPart < targetQpc);
-                    syncToDwmVBlank();
-                }
-            }
+            _transitionQueue.setLerpDurationMs(lerpDurationMs);
+            _transitionQueue.enqueueTransition(isDark, forceEvenIfSame);
+            return;
         }
-        bool isDark;
-        auto toks = resolveCurrentTokens(isDark);
+        bool resolvedDark;
+        auto toks = resolveCurrentTokens(resolvedDark);
         if (onApply !is null)
-            onApply(toks, isDark, targetQpc);
+            onApply(toks, resolvedDark, 0);
     }
 }
 
@@ -715,4 +752,12 @@ unittest
     applyTokensToApp(testApp, resolved, resolvedDark, 0f);
     assert(testApp.theme.mode == ThemeMode.dark);
     assert(testApp.theme.current.chroma.enabled);
+
+    // Queue attachment helpers remain safe when detached/unattached
+    client.attachWindow(null);
+    assert(!client.isTransitionActive());
+    assert(!client.isTransitionQueued());
+    client.updateAnimationState(false);
+    client.notifyTransitionFinished();
+    assert(client.lerpDurationMs == defaultThemeTransitionLerpMs);
 }
