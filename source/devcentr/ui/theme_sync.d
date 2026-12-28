@@ -22,7 +22,8 @@ import dui.app : DuiApp;
 import dui.color : colorToHex, tryParseHexColor;
 import dui.controls.pickers : ColorPickerState;
 import dui.theme : ChromaAccent, ChromaTarget, systemPrefersDark, ThemeMode, ThemeTokens;
-import dui.window.theme_queue : defaultThemeQueueInterWindowDelayMs, defaultThemeTransitionLerpMs, ThemeTransitionCoordinator;
+import dui.window.theme_queue : defaultThemeQueueInterWindowDelayMs, defaultThemeQueueNamespace,
+    defaultThemeTransitionLerpMs, ThemeQueuePriority, ThemeTransitionCoordinator;
 import kdl.parse : kdlParse = parseKdl;
 
 import devcentr.ui.theme : defaultDarkThemeId, defaultLightThemeId, resolvePresetTokens;
@@ -414,10 +415,10 @@ final class ThemeSyncClient
         }
     }
 
-    /// Attach this client's host HWND to the cross-process staggered theme transition queue.
+    /// Attach this client's host HWND to the cross-stack staggered theme transition queue.
     void attachWindow(
         void* hwnd,
-        string queueNamespace = "Dui.ThemeTransitionQueue.v1",
+        string queueNamespace = defaultThemeQueueNamespace,
         uint interWindowDelayMs = defaultThemeQueueInterWindowDelayMs) @trusted
     {
         if (_transitionQueue !is null)
@@ -439,6 +440,20 @@ final class ThemeSyncClient
             interWindowDelayMs,
             lerpDurationMs);
         _transitionQueue.setCurrentDark(currentIsDark());
+    }
+
+    /// Register a fixed OS/shell/widget role priority (e.g. `hostShell`, `systemOverlay`, `desktopSurface`).
+    void setRolePriority(ThemeQueuePriority role) @trusted nothrow
+    {
+        if (_transitionQueue !is null)
+            _transitionQueue.setRolePriority(role);
+    }
+
+    /// Revert to automatic window-state priority detection.
+    void clearRolePriority() @trusted nothrow
+    {
+        if (_transitionQueue !is null)
+            _transitionQueue.clearRolePriority();
     }
 
     /// Report whether the app's theme lerp animation is still running so the queue holds its turn until finished.
