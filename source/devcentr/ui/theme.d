@@ -4,7 +4,7 @@ module devcentr.ui.theme;
 
 import dew : ColorRgba;
 import dui.color : hslToRgb;
-import dui.theme : applyChromaAccent, ChromaAccent, ChromaTarget, Theme, ThemeTokens;
+import dui.theme : applyChromaAccent, ChromaAccent, ChromaTarget, lerpColor, Theme, ThemeTokens;
 
 /// Gent Mail signature chroma accent (applied selectively onto monochrome luma slots).
 enum ColorRgba devCentrMagenta = ColorRgba.rgb(224, 36, 154);
@@ -93,8 +93,8 @@ private ThemeTokens buildFromEngine(
     t.colors.cardBorder = borderSubtle;
     t.colors.popoverBackground = s1;
     t.colors.mutedBackground = s2;
-    t.colors.hoverBackground = s2;
-    t.colors.pressedBackground = s3;
+    t.colors.hoverBackground = lerpColor(s2, s3, 0.72f);
+    t.colors.pressedBackground = lerpColor(s3, textPrimary, isDark ? 0.10f : 0.08f);
     t.colors.disabledBackground = s2;
     t.colors.disabledLabel = borderStrong;
     t.colors.success = statusRunning;
@@ -249,4 +249,12 @@ unittest
     assert(gm.chroma.enabled);
     assert(gm.colors.controlBorder.r > gm.colors.controlBorder.g);
     assert(gm.colors.windowBackground == defD.colors.windowBackground);
+
+    foreach (ref preset; builtinThemePresets())
+    {
+        assert(preset.tokens.colors.hoverBackground != preset.tokens.colors.sidebarBackground,
+            "Preset hoverBackground must differ from sidebarBackground: " ~ preset.id);
+        assert(preset.tokens.colors.hoverBackground != preset.tokens.colors.toolbarBackground,
+            "Preset hoverBackground must differ from toolbarBackground: " ~ preset.id);
+    }
 }
