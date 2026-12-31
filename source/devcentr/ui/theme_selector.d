@@ -177,15 +177,17 @@ Widget ThemeSelectorCard(ThemeSyncClient client, ThemeSelectorOptions opts = The
     // Sibling apps hide full color grid unless user opts into a custom theme.
     if (!opts.showFullPaletteByDefault && client !is null)
     {
-        kids ~= CheckBox("Set a custom theme", !followGlobal)
-            .marginTop(4f)
-            .marginBottom(4f)
-            .cursor(CursorShape.Pointer)
-            .onClick(() @trusted {
-                client.setAppOverride(!followGlobal,
-                    client.appOverride.lightThemeId, client.appOverride.darkThemeId, client.appOverride.chroma);
-                if (onChanged !is null) onChanged();
-            });
+        kids ~= HStack(
+            CheckBox("Set a custom theme", !followGlobal)
+                .marginTop(4f)
+                .marginBottom(4f)
+                .cursor(CursorShape.Pointer)
+                .onClick(() @trusted {
+                    client.setAppOverride(!followGlobal,
+                        client.appOverride.lightThemeId, client.appOverride.darkThemeId, client.appOverride.chroma);
+                    if (onChanged !is null) onChanged();
+                })
+        ).alignItems(AlignItems.Center);
     }
 
     if (showPalettes)
