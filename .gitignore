@@ -7,6 +7,10 @@
 *.so
 *.dll
 dub.selections.json
+# DUB copyFiles output from dui
+/GoogleSans.ttf
+/GoogleSans-Italic.ttf
+/OFL.txt
 !source/
 !design.md
 !design.cmk
