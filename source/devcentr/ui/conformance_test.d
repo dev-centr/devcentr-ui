@@ -15,11 +15,9 @@ import std.process : environment;
 
 unittest
 {
-    static if (__traits(compiles, { import dui.conformance : exportThemeTokensSnapshotJson; }))
-    {
-        import dui.conformance : exportThemeTokensSnapshotJson, exportUiCheckSnapshotJson, UiCheckSnapshotOptions;
+    import dui.conformance : exportThemeTokensSnapshotJson, exportUiCheckSnapshotJson, UiCheckSnapshotOptions;
 
-        const outDir = environment.get("UI_CHECK_OUT_DIR", "");
+    const outDir = environment.get("UI_CHECK_OUT_DIR", "");
     if (outDir.length)
         mkdirRecurse(outDir);
 
@@ -142,7 +140,6 @@ unittest
                 }
             }
         }
-    }
     }
 }
 

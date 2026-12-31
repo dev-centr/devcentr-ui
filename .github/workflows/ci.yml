@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+          - os: windows-latest
+          - os: macos-15
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dlang-community/setup-dlang@v2
+        with:
+          compiler: ldc-latest
+      - name: Run unit tests
+        run: dub test --compiler=ldc2
+      - name: Build release library
+        run: dub build --compiler=ldc2 --build=release
+
+  conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout devcentr-ui
+        uses: actions/checkout@v7
+        with:
+          path: devcentr-ui
+      - name: Checkout ui-check
+        uses: actions/checkout@v7
+        with:
+          repository: dev-centr/view-check
+          ref: main
+          path: ui-check
+      - uses: dlang-community/setup-dlang@v2
+        with:
+          compiler: ldc-latest
+      - name: Build ui-check
+        working-directory: ui-check
+        run: dub build --compiler=ldc2 --config=executable
+      - name: Export DUI conformance snapshots
+        working-directory: devcentr-ui
+        env:
+          UI_CHECK_OUT_DIR: ${{ github.workspace }}/ui-check-snapshots
+        run: dub test --compiler=ldc2
+      - name: Run ui-check --profile dui
+        run: ./ui-check/ui-check --profiles ./ui-check/profiles --profile dui --snapshot-dir "${{ github.workspace }}/ui-check-snapshots"

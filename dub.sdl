@@ -8,8 +8,8 @@ version "0.4.2"
 targetType "library"
 targetName "devcentr-ui"
 
-dependency "dui" version="~>0.8.9"
-dependency "dew" version="~>0.1.25"
+dependency "dui" version="~>0.8.12"
+dependency "dew" version="~>0.1.28"
 dependency "kdl" version="~>0.2.0"
 dependency "tgc" version="~>0.2.0"
 
